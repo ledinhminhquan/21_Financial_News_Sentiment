@@ -50,7 +50,7 @@ CELLS.append(code(
     "#@title Controls { run: 'auto' }\n"
     "USE_DRIVE = True           #@param {type:'boolean'}\n"
     "CLONE_FROM_GIT = True      #@param {type:'boolean'}\n"
-    "GIT_URL = 'https://github.com/<your-username>/21_Financial_News_Sentiment.git'  #@param {type:'string'}\n"
+    "GIT_URL = 'https://github.com/ledinhminhquan/21_Financial_News_Sentiment.git'  #@param {type:'string'}\n"
     "TRAIN_CLASSIFIER = True    #@param {type:'boolean'}\n"
     "USE_REAL_DATA = True       #@param {type:'boolean'}   # Financial PhraseBank (NC) vs synthetic\n"
     "EPOCHS = 5                 #@param {type:'integer'}\n"

@@ -1,0 +1,845 @@
+% ============================================================
+% FINAL PROJECT REPORT
+% Project 21: Financial News Sentiment Analysis and Market Correlation
+% Course: CSC15012 - Applications of NLP in Industry
+% Student: Le Dinh Minh Quan - 23127460 - 23CNTThuc
+% ============================================================
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{left=2.3cm, right=2.3cm, top=2.5cm, bottom=2.5cm}
+\usepackage{setspace}
+\setstretch{1.25}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue, breaklinks=true}
+\usepackage{xurl}
+\usepackage{seqsplit}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds, shadows}
+
+% --- Make long inline code / paths break gracefully ---
+\sloppy
+\tolerance=2000
+\emergencystretch=3em
+\hbadness=10000
+\setlength{\parskip}{0.15em}
+
+% Helper for breakable monospaced paths
+\newcommand{\bpath}[1]{\seqsplit{#1}}
+\newcommand{\btt}[1]{\texttt{\seqsplit{#1}}}
+
+% New column type for tabularx: left-aligned and ragged-right with breaking
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+% Image-free "flag" marker (warning) for non-commercial / restricted assets
+\newcommand{\FlagText}{\textbf{\color{red!75!black}[FLAG]}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!10},
+  keywordstyle=\color{blue},
+  commentstyle=\color{green!60!black},
+  stringstyle=\color{red!70!black},
+  showstringspaces=false,
+  tabsize=2
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small CSC15012 -- Final Project Report}
+\fancyhead[R]{\small Le Dinh Minh Quan -- 23127460}
+\fancyfoot[C]{\thepage}
+
+% ============================================================
+\begin{document}
+
+% --- TITLE PAGE ---
+\begin{titlepage}
+\centering
+\vspace*{0.5cm}
+
+% HCMUS LOGO: upload logo_hcmus.png to Overleaf to display the logo (optional, guarded)
+\IfFileExists{logo_hcmus.png}{\includegraphics[width=3.5cm]{logo_hcmus.png}\\[0.5cm]}{}
+
+{\large \textbf{VIETNAM NATIONAL UNIVERSITY HO CHI MINH CITY}}\\[0.3cm]
+{\Large \textbf{UNIVERSITY OF SCIENCE}}\\[0.3cm]
+{\large Faculty of Information Technology}\\[1.5cm]
+
+{\LARGE \textbf{FINAL PROJECT REPORT}}\\[0.5cm]
+{\large Course: \textbf{CSC15012 -- Applications of Natural Language\\ Processing in Industry}}\\[1.5cm]
+
+{\Large \textbf{Project 21:}}\\[0.3cm]
+{\Large \textbf{Financial News Sentiment Analysis}}\\[0.3cm]
+{\Large \textbf{and Market Correlation}}\\[0.3cm]
+{\large An observational, significance-gated sentiment-vs-market lens (\texttt{finsent})}\\[2cm]
+
+\begin{tabular}{ll}
+\textbf{Student:} & Le Dinh Minh Quan \\
+\textbf{Student ID:} & 23127460 \\
+\textbf{Class:} & 23CNTThuc \\
+\end{tabular}
+
+\vfill
+{\large Ho Chi Minh City, 2026}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Introduction}
+% ============================================================
+
+Financial markets are awash in news. Every trading day produces a torrent of earnings releases, analyst notes, and macro headlines, and the \emph{tone} of that coverage is itself a monitorable signal. \textbf{Project 21 (\texttt{finsent})} builds a complete, production-shaped system that classifies the sentiment of financial-news items (positive / negative / neutral), aggregates that sentiment into a daily/weekly \textbf{sentiment-index time series}, detects sentiment shifts, and \textbf{correlates} the index against a stock-index return series --- \emph{observationally}, with statistical-significance gating.
+
+The system is deliberately scoped as an \textbf{observational, historical, descriptive} instrument. It produces \textbf{no forecast, no recommendation, and no trade signal}, and ``correlation is not causation'' is enforced as a first-class architectural constraint (a significance gate in the agent), not merely stated as a disclaimer.
+
+This project implements the full pipeline end-to-end:
+\begin{itemize}
+  \item A 3-class financial-sentiment classifier (a fine-tunable \textbf{FinBERT}-family core) benchmarked against TF-IDF, finance-lexicon, majority, and random baselines.
+  \item A temporal aggregation layer turning per-article sentiment into a sentiment index, with z-score shift detection.
+  \item A \textbf{significance-gated, observational market-correlation lens} (Pearson + lead-lag).
+  \item A deterministic \textbf{agent} (five decision points D1--D5) that abstains on low-confidence articles and reports a correlation only when it is statistically meaningful.
+  \item A deployable serving surface (FastAPI + Gradio dashboard + Docker + a one-button Colab H100 autopilot notebook).
+\end{itemize}
+
+\textbf{Project Resources (public):}
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{GitHub repository (source code, MIT-licensed code):} \url{https://github.com/ledinhminhquan/21_Financial_News_Sentiment}
+\end{itemize}
+
+\noindent\emph{Honesty note on deployment.} The system is fully \textbf{deployable} --- a FastAPI service, a Gradio dashboard, a Docker image, and a one-button Colab H100 autopilot notebook are all shipped in the repository --- but it is \textbf{not} currently hosted at a public live URL. The numbers reported throughout are the \textbf{verified offline numbers} produced on the locked synthetic spine (the deterministic CI/test path; \texttt{seed=42}), framed as offline / synthetic-spine verified, with the real fine-tuned-FinBERT run available as an opt-in Colab H100 autopilot that produces the full real-corpus numbers.
+
+% ============================================================
+\section{Business Problem Definition}
+% ============================================================
+
+\subsection{Context and Motivation}
+
+Analysts, research desks, and market-monitoring teams need to track how the \emph{tone} of news about a market, sector, or index evolves over time --- and to know, honestly, when a sentiment movement is associated with the market and when it is not. The pain points:
+\begin{itemize}
+  \item \textbf{Volume}: the sheer flow of financial news makes manual tone-tracking infeasible.
+  \item \textbf{Domain difficulty}: financial sentiment is implicit and domain-specific; general-purpose sentiment models misread it (see \S\ref{subsec:why_nlp}).
+  \item \textbf{Overconfidence risk}: in finance, a confidently-wrong reading presented as certain is more dangerous than an honest ``I don't know.''
+  \item \textbf{Spurious-signal risk}: a sentiment-vs-market number is easy to over-claim; a noisy correlation dressed up as a trading edge is a genuine hazard.
+\end{itemize}
+
+\subsection{Target Users and Stakeholders}
+
+\begin{itemize}
+  \item \textbf{Research analysts}: a media-tone timeline, pos/neg/neu ratios, and a sentiment-vs-market overlay to \emph{study} historical co-movement.
+  \item \textbf{Market-monitoring / Trust teams}: abrupt tone-shift flags for an analyst to investigate.
+  \item \textbf{Quant researchers}: a calibrated, significance-gated correlation lens that says ``no reliable signal'' rather than printing a misleading number.
+  \item \textbf{Developers}: an easy-to-integrate REST API (\texttt{POST /analyze}) and dashboard.
+\end{itemize}
+
+\subsection{Problem Statement}
+
+Given a batch of \textbf{dated financial-news items}, the system must:
+\begin{enumerate}
+  \item \textbf{Classify} each item's sentiment into \texttt{negative} / \texttt{neutral} / \texttt{positive} (canonical order \texttt{0=neg, 1=neu, 2=pos}; per-article score \texttt{neg=$-1$, neu=$0$, pos=$+1$}).
+  \item \textbf{Aggregate} per-article scores into a daily/weekly \textbf{sentiment index} (mean score per window) and detect \textbf{shifts}.
+  \item \textbf{Correlate} the index against a stock-index \textbf{return} series (Pearson + lead-lag), \textbf{reporting a correlation only when it is statistically significant} --- otherwise abstaining.
+\end{enumerate}
+This is \textbf{explicitly not} investment prediction, advice, or a trading signal.
+
+\subsection{Why NLP is Required}
+\label{subsec:why_nlp}
+
+Financial-news sentiment is not the same problem as product- or movie-review sentiment. The polarity is frequently \emph{implicit} (``revenue grew, but margins compressed'' is mixed-to-negative without a single negative word), domain-specific terms carry loaded sentiment (\emph{missed estimates}, \emph{guidance cut}, \emph{headwinds}, \emph{beat consensus}, \emph{writedown}, \emph{downgrade}), and labels are annotated from the \textbf{investor's perspective}. Rule-based or keyword approaches are too brittle; the corpus is also heavily \textbf{neutral-imbalanced} ($\sim$59\% neutral in Financial PhraseBank), which is why the project leads with Macro-F1 rather than accuracy.
+
+\subsection{Success Metrics}
+
+\begin{table}[H]
+\centering
+\caption{System success metrics (the offline-verified figures are the synthetic-spine acceptance targets)}
+\begin{tabular}{lll}
+\toprule
+\textbf{Type} & \textbf{Metric} & \textbf{Target / Verified} \\
+\midrule
+Business  & Tone-shift flags for analyst triage     & abstain rather than over-claim \\
+Business  & Spurious-signal suppression             & $\beta{=}0$ control $\to$ ``no\_correlation'' \\
+Technical & Macro-F1 (3-class, imbalanced; primary) & $\geq$ majority floor; offline $\approx$ 0.93 \\
+Technical & Accuracy (secondary; never alone)       & offline $\approx$ 0.93 \\
+Technical & Calibration (ECE)                       & low (overconfidence is dangerous) \\
+Agent     & Recover baked-in lead-lag               & sentiment leads $\approx$ 2 days, $r\approx0.44$ \\
+Agent     & All five decision points (D1--D5) fire  & verified offline \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+\section{Development Infrastructure \& Tooling}
+% ============================================================
+
+\subsection{Repository Structure}
+
+The project follows a production-ready Python package structure under \texttt{src/finsent/}, mirroring the public GitHub repository \url{https://github.com/ledinhminhquan/21_Financial_News_Sentiment}. Exactly \textbf{one} component is trained (the sentiment classifier); every other stage --- aggregation, shift detection, correlation, and the agent FSM --- is a deterministic algorithm, which is what lets the entire pipeline run offline, with no torch and no network, against a known answer.
+
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+21_Financial_News_Sentiment/
+|-- src/finsent/                      # Python package (the finsent system)
+|   |-- config.py                     # single source of truth: label order +
+|   |                                 #   DataConfig/ModelConfig/AggregateConfig/
+|   |                                 #   MarketConfig/AgentConfig (D1-D5 thresholds)
+|   |-- cli.py, logging_utils.py      # CLI entry: finsent ...  + structured logging
+|   |-- data/                         # corpora + the offline synthetic spine
+|   |   |-- synth_news.py             # latent "market mood" -> dated headlines
+|   |   |                             #   (embedded gold) + correlated price series
+|   |   |-- lexicon.py                # compact LM-style finance lexicon (implicit cues)
+|   |   |-- samples.py                # committed example batches (smoke/demo)
+|   |   |-- dataset.py                # real-corpus loader -> canonical schema
+|   |   +-- download_dataset.py       # runtime HF fetch (never committed)
+|   |-- models/                       # classifier + baselines + registry
+|   |   |-- classifier.py             # FinBERT-family core, fixed 0/1/2 head
+|   |   |-- baseline.py               # TF-IDF+SVM/LogReg, lexicon, majority, random
+|   |   |-- sentiment.py              # facade: predict() -> label/score/conf/margin
+|   |   +-- model_registry.py         # HF id -> native id2label -> canonical remap
+|   |-- aggregate/                    # temporal sentiment index + shift detection
+|   |   |-- timeseries.py             # daily/weekly index = mean score per window
+|   |   +-- shift_detect.py           # z-score change-points (shift_zscore=1.5)
+|   |-- market/                       # prices + significance-gated correlation
+|   |   |-- prices.py                 # synthetic | yfinance | csv ; log-returns
+|   |   +-- correlate.py             # Pearson r + p (numpy) + lead-lag + GATE
+|   |-- training/                     # train/eval the one trained component
+|   |   |-- train_classifier.py train_baseline.py
+|   |   +-- evaluate.py tune.py metrics.py
+|   |-- agent/                        # the deterministic 5-decision FSM
+|   |   |-- sentiment_agent.py        # D1->D5 orchestration + ToolTrace
+|   |   |-- tools.py policy.py state.py
+|   |   +-- llm_orchestrator.py       # optional advisory brain (OFF by default)
+|   |-- api/                          # FastAPI service + Gradio dashboard
+|   |   |-- main.py schemas.py dependencies.py
+|   |   +-- ui.py app_combined.py
+|   |-- analysis/                     # error analysis, latency, quality
+|   |-- autoreport/                   # artifact_loader, charts, report_pdf, slides_pptx
+|   |-- monitoring/drift_report.py    # rolling drift (reused from P12)
+|   |-- automation/autopilot.py       # one-button full pipeline
+|   +-- grading/checklist.py          # rubric self-check (target score 1.0)
+|-- configs/                          # config YAMLs
+|-- docs/                             # 14 Section-I docs + DESIGN_BRIEF
+|-- notebooks/                        # Colab H100 autopilot notebook + COLAB_GUIDE
+|-- app/  deploy/  tests/  sample_data/
+|-- Dockerfile, docker-compose.yml
+|-- pyproject.toml, requirements.txt, requirements_colab.txt
+|-- Makefile, LICENSE (MIT)
++-- README.md
+\end{lstlisting}
+
+\subsection{Technology Stack}
+
+\begin{table}[H]
+\centering
+\caption{Technology stack}
+\small
+\begin{tabularx}{\linewidth}{@{} l L @{}}
+\toprule
+\textbf{Component} & \textbf{Technology} \\
+\midrule
+Language & Python (offline core: numpy, scikit-learn, pydantic, pyyaml, joblib) \\
+Version Control & Git + GitHub (public repo, MIT code) \\
+Trainable core & \texttt{ProsusAI/finbert} (FinBERT, BERT-base $\sim$110M, fixed \texttt{0=neg/1=neu/2=pos} head) \\
+Backbone fallback & \texttt{distilbert-base-uncased} (Apache-2.0; fresh head) \\
+Clean-license reference & \texttt{mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis} (82.1M, Apache-2.0, already canonical) \\
+Baselines & TF-IDF + LinearSVC / LogReg, finance lexicon (LM-style), majority (neutral), random \\
+ML framework (opt-in) & PyTorch + HuggingFace Transformers (lazy-imported) \\
+Correlation math & numpy-only (Pearson + t-approximation p-value; \textbf{no scipy}) \\
+API & FastAPI + Uvicorn (\texttt{POST /analyze}, \texttt{GET /healthz}, \texttt{GET /lexicon}) \\
+Dashboard / UI & Gradio (sentiment timeline + ratios + sentiment-vs-market overlay) \\
+Containerization & Docker + Docker Compose (CPU lexicon image default; GPU FinBERT image opt-in) \\
+Optional LLM brain & Anthropic \texttt{claude-haiku-4-5} (OFF by default; advisory gloss only) \\
+Training GPU (opt-in) & Google Colab T4 / L4 (sufficient; H100 unnecessary for this scale) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Training / Autopilot Workflow}
+\label{subsec:workflow}
+
+The repository ships a \textbf{one-button Colab autopilot notebook} (\texttt{notebooks/Financial\_News\_Sentiment\_Colab\_H100.ipynb}): set the GPU runtime, \emph{Run all}, and the autopilot fine-tunes FinBERT on Financial PhraseBank and writes a report, slides, and a bundle to Drive. The same pipeline also runs end-to-end \textbf{fully offline} on the synthetic spine (\texttt{finsent autopilot --no-train}). The two modes differ \emph{only} at the data/price edges; the pipeline graph is identical.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.32cm,
+  step/.style={rectangle, draw=black!60, rounded corners=2pt, thick,
+              text width=13.5cm, inner sep=5pt, minimum height=0.72cm,
+              align=center, font=\footnotesize},
+  setup/.style={step, fill=gray!15},
+  data/.style={step, fill=purple!12},
+  train/.style={step, fill=orange!15},
+  eval/.style={step, fill=blue!15},
+  deploy/.style={step, fill=green!15},
+  arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+
+\node[setup] (s1) {\textbf{1. Setup}: install deps, load \texttt{config.py} (label order, D1--D5 thresholds; \texttt{seed=42}); pick offline spine \emph{or} GPU + real corpus};
+\node[data, below=of s1] (s2) {\textbf{2. Data}: synthetic spine (\texttt{synth\_news.py}: embedded-gold headlines + correlated price \texttt{return\_t=$\beta\cdot$sent\_\{t$-$lag\}$+\epsilon$} + a $\beta{=}0$ control) \emph{or} Financial PhraseBank};
+\node[train, below=of s2] (s3) {\textbf{3. Fine-tune classifier} (opt-in, T4/L4): FinBERT, fixed \texttt{0/1/2} head, class weighting + temperature scaling (calibration)};
+\node[eval, below=of s3] (s4) {\textbf{4. Evaluate}: majority/random/lexicon/TF-IDF + zero-shot + fine-tuned $\rightarrow$ Accuracy, \textbf{Macro-F1}, per-class P/R/F1, confusion, \textbf{ECE}};
+\node[eval, below=of s4] (s5) {\textbf{5. Abstention sweep}: risk--coverage curve $\rightarrow$ operating point (\texttt{abstain\_min\_conf=0.45}, \texttt{abstain\_min\_margin=0.10})};
+\node[eval, below=of s5] (s6) {\textbf{6. Aggregate + correlate}: sentiment index + z-score shifts; Pearson $r$ + p-value + lead-lag over $k\in[-5,+5]$; \textbf{significance gate}};
+\node[deploy, below=of s6] (s7) {\textbf{7. Agent run}: D1$\to$D5 FSM; assert lead-lag recovered ($\approx$2 days, $r\approx0.44$) and $\beta{=}0$ control abstains};
+\node[deploy, below=of s7] (s8) {\textbf{8. Autoreport}: report PDF + slides PPTX + sentiment-vs-market overlay plots; grading checklist (\texttt{finsent grade})};
+
+\foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5, s5/s6, s6/s7, s7/s8}
+  \draw[arrow] (\a) -- (\b);
+
+\end{tikzpicture}%
+}
+\caption{Eight-step training/autopilot workflow. Steps 1--2 and 4--8 run fully offline on the synthetic spine (no torch, no network, deterministic with \texttt{seed=42}); only step 3 (fine-tuning the one trained component) needs a GPU and is opt-in.}
+\label{fig:workflow}
+\end{figure}
+
+\noindent\textbf{Offline-by-design mechanisms} (why almost everything runs without torch):
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{Synthetic spine} (\texttt{data/synth\_news.py}): one latent ``market mood'' drives both embedded-gold headlines and a correlated price series, so the downstream pipeline is unit-testable against a known answer.
+  \item \textbf{Lexicon / TF-IDF stand-ins}: when no transformer is available, \texttt{sentiment.py} falls back to the finance-lexicon scorer or a TF-IDF + linear model.
+  \item \textbf{numpy-only correlation}: Pearson $r$, the t-approximation p-value, and the lead-lag scan are pure numpy --- no scipy/statsmodels on the default path.
+  \item \textbf{Lazy imports}: \texttt{torch}/\texttt{transformers}, \texttt{yfinance}, \texttt{anthropic}, and plotting are imported inside the functions that need them, so importing \texttt{finsent}, starting the API, or running the synthetic test suite never requires the heavy stack.
+\end{itemize}
+
+% ============================================================
+\section{Data Management}
+% ============================================================
+
+\subsection{Data Sources and Licenses (flagged)}
+
+\begin{table}[H]
+\centering
+\caption{Data assets, roles, and license posture (NC / restricted assets flagged)}
+\small
+\begin{tabularx}{\linewidth}{@{} l L l @{}}
+\toprule
+\textbf{Asset} & \textbf{Role} & \textbf{License} \\
+\midrule
+Synthetic generator (\texttt{synth\_news.py} + \texttt{lexicon.py}) & Offline spine; \textbf{default} for CI/tests/demo & in-repo (project) \\
+\texttt{takala/financial\_phrasebank} (\texttt{sentences\_allagree}) & Canonical labelled training/eval corpus & \textbf{CC-BY-NC-SA-3.0 NON-COMMERCIAL} \FlagText \\
+\texttt{zeroshot/twitter-financial-news-sentiment} & Commercial-clean alt + domain-shift slice & MIT (ids \emph{swapped} $\to$ remap) \\
+\texttt{TheFinAI/fiqa-sentiment-classification} & Aspect-based extra eval slice & MIT (continuous score $\to$ bin) \\
+\texttt{Jean-Baptiste/financial\_news\_sentiment} & Only real \emph{news-article} text (agent ingest) & MIT \\
+\texttt{FinanceInc/auditor\_sentiment}, \texttt{nickmuchi/...}, FinGPT mirrors & Convenience splits / larger pools & \textbf{NC-by-inheritance} \FlagText \\
+Real prices (yfinance / Stooq / FRED / vnstock) & Optional real market overlay & \textbf{Redistribution-restricted} \FlagText \\
+\texttt{duong2110/finance-sentiment-vietnamese} & Vietnamese extension corpus & No license / unverified \FlagText \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{License bottom line.} The canonical corpus and several derivatives are \textbf{CC-BY-NC-SA-3.0 (non-commercial)}: usable to train and report on for coursework \textbf{with citation}, but not shippable commercially, and any redistributed derivative inherits NC + ShareAlike. \emph{Every} real market-price route is redistribution-restricted (Yahoo / Stooq / FRED-S\&P / vnstock) and is pulled at runtime, never committed. The model core \texttt{ProsusAI/finbert} has \textbf{no license on its HF card} (Apache-2.0 lives only in the upstream GitHub LICENSE --- cite that, not the silent card). The clean-license alternative is \texttt{mrm8488/distilroberta-…} (Apache-2.0). This is exactly why the \textbf{offline synthetic spine is the default}: it carries no license encumbrance.
+
+\subsection{Financial PhraseBank: Schema, Configs, Imbalance}
+
+The canonical labelled corpus (Malo et al.\ 2014, arXiv:1307.5336) ships fields \texttt{sentence} (str) and \texttt{label} (ClassLabel, \texttt{0=neg/1=neu/2=pos} --- already canonical). It is published as four overlapping configs by inter-annotator agreement; scores are \emph{not} comparable across them, so the config used must always be stated.
+
+\begin{table}[H]
+\centering
+\caption{Financial PhraseBank configs (single \texttt{train} split only; project makes its own stratified, seed-locked split)}
+\begin{tabular}{lrl}
+\toprule
+\textbf{Config} & \textbf{Rows} & \textbf{Use in P21} \\
+\midrule
+\texttt{sentences\_allagree} & 2{,}264 & \textbf{Locked headline config} (100\% agreement) \\
+\texttt{sentences\_75agree}  & 3{,}453 & Reported for literature comparability \\
+\texttt{sentences\_66agree}  & 4{,}217 & Optional \\
+\texttt{sentences\_50agree}  & 4{,}846 & Optional / hardest (max data) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The corpus is strongly \textbf{neutral-heavy ($\sim$59\% neutral)}, which drives the metric choice (Macro-F1 primary, not accuracy) and the agent's calibrated abstention. FinBERT-family models reach $\sim$0.97--0.98 accuracy on \texttt{allagree} but only $\sim$0.85--0.88 on \texttt{50agree} --- so the project headlines on \texttt{allagree} and states the config for every number. \emph{Loading caveat:} the HF Dataset Viewer 500s on this repo (custom loader, no parquet); the schema/labels are confirmed from the card + paper via a live load, not the broken viewer.
+
+\subsection{The Offline Synthetic Spine}
+
+Because the canonical corpus is NC and every real price route is restricted, the committed, reproducible, CI-safe default is a \textbf{synthetic spine} (seed-locked in \texttt{DataConfig}, \texttt{seed=42}):
+\begin{enumerate}\setlength\itemsep{0.15em}
+  \item \textbf{Latent ``market mood'' $\to$ headlines}: a smooth latent daily mood drives each day's headline label distribution (neutral-heavy, like PhraseBank). Headlines are assembled from the finance lexicon with \textbf{implicit} sentiment (``missed estimates'', ``guidance cut'', ``beats'', ``headwinds'') so the gold label is \emph{embedded and recoverable} and the stub classifier is non-trivial. Default volume: \texttt{n\_news=1200} items across \texttt{n\_days=180} trading days.
+  \item \textbf{Correlated price series} with a baked-in lead-lag:
+  \[
+    \text{return}_t \;=\; \beta \cdot \text{sentiment\_index}_{\,t-\text{lag}} \;+\; \varepsilon_t, \qquad \varepsilon_t \sim \mathcal{N}(0, \sigma^2).
+  \]
+  With $\beta>0$ and $\text{lag}=2$, the sentiment index \emph{genuinely leads} returns by 2 days --- a real, recoverable signal whose peak lag and sign can be asserted in tests.
+  \item \textbf{$\beta=0$ control}: a second price series with \emph{no} link to sentiment, used to assert the agent reports ``no\_correlation'' instead of hallucinating a signal.
+\end{enumerate}
+
+\subsection{Data Splits and Leakage Discipline}
+
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{Synthetic spine}: 1,200 news items over 180 trading days; deterministic (\texttt{seed=42}); gold labels and known lead-lag baked in.
+  \item \textbf{Financial PhraseBank}: ships a single \texttt{train} split only; the project makes its own \textbf{stratified, seed-locked} split that preserves the $\sim$59\% neutral ratio, and records the row ids for reproducibility.
+  \item \textbf{Leakage discipline}: each news item is aligned to the \emph{next} tradable return, and any rolling statistic uses \emph{only past} data (look-ahead-safe joins, reused from P18).
+  \item \textbf{Never committed}: real market-price CSVs and PhraseBank-derived weights for commercial use; only derived correlation outputs/plots are stored.
+\end{itemize}
+
+% ============================================================
+\section{Model Selection \& Optimization}
+% ============================================================
+
+\subsection{What is Selected (exactly one trained component)}
+
+P21 trains \textbf{exactly one} learned component --- the financial-sentiment classifier. Aggregation, shift detection, and correlation are deterministic algorithms. ``Model selection'' therefore means choosing the trainable core, the fixed label head and the per-model \texttt{id2label} remap discipline, the zero-shot references, and the classical baselines.
+
+\paragraph{Trainable core.} The locked core is \texttt{ProsusAI/finbert} (BERT-base, $\sim$110M params, max sequence 512), fine-tuned on Financial PhraseBank with a \textbf{fixed head \texttt{\{0:neg, 1:neu, 2:pos\}}}. It is the de-facto standard FinBERT (100M+ downloads), pretrained on financial text and already sentiment-tuned on PhraseBank --- the cleanest ``FinBERT-family fine-tune'' narrative. Backbone fallback: \texttt{distilbert-base-uncased}; clean-license fallback core: \texttt{mrm8488/distilroberta-…} (Apache-2.0).
+
+\subsection{The Load-Bearing \texttt{id2label} Remap}
+
+Each FinBERT-family model on the Hub uses a \emph{different} native \texttt{id2label}, so mapping by raw index silently corrupts every prediction --- which then poisons the sentiment index, the shift detection, and the correlation downstream. The rule: \textbf{map every prediction to canonical order by LABEL NAME, never by index}.
+
+\begin{table}[H]
+\centering
+\caption{Per-model native \texttt{id2label} and the canonical remap (\texttt{\{neg:0, neu:1, pos:2\}})}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L @{}}
+\toprule
+\textbf{HF id} & \textbf{Native \texttt{id2label}} & \textbf{Remap} \\
+\midrule
+\texttt{ProsusAI/finbert} & \texttt{\{0:positive,1:negative,2:neutral\}} \emph{(positive-first)} & \texttt{pos$\to$2, neg$\to$0, neu$\to$1} \\
+\texttt{yiyanghkust/finbert-tone} & \texttt{\{0:Neutral,1:Positive,2:Negative\}} \emph{(neutral-first)} & \texttt{neu$\to$1, pos$\to$2, neg$\to$0} \\
+\texttt{mrm8488/distilroberta-…} & \texttt{\{0:neg,1:neu,2:pos\}} \emph{(already canonical)} & identity \\
+\texttt{zeroshot/twitter-…} & \texttt{\{0:Bearish,1:Bullish,2:Neutral\}} & \texttt{Bearish$\to$0, Bullish$\to$2, Neutral$\to$1} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The contrast that makes this load-bearing: \texttt{ProsusAI/finbert} is \emph{positive-first} while \texttt{yiyanghkust/finbert-tone} is \emph{neutral-first} --- two FinBERT models, two different index orders. The fine-tuned core trains to a fixed canonical head so every reference remaps to one order.
+
+\subsection{Baselines (the proposal-required classical comparison)}
+
+\begin{table}[H]
+\centering
+\caption{Baseline ladder --- each rung isolates one source of difficulty}
+\small
+\begin{tabularx}{\linewidth}{@{} l L @{}}
+\toprule
+\textbf{Baseline} & \textbf{What it isolates} \\
+\midrule
+Random & absolute floor; sanity-checks harness wiring and label decoding \\
+Majority (always neutral) & the \textbf{imbalance floor} --- exposes that ``always neutral'' has poor Macro-F1 (this is why accuracy alone is banned) \\
+Finance lexicon (LM-style) & how far pure domain vocabulary gets you with zero learning; doubles as the offline stub classifier \\
+TF-IDF + LinearSVC / LogReg & the \textbf{required classical comparison}; LogReg gives near-calibrated probabilities for the ECE comparison; also the fully-offline production core \\
+Zero-shot FinBERT & the value of pretrained financial-domain knowledge before fine-tuning \\
+Fine-tuned FinBERT (core) & the measured system; should beat every rung above \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent Expected ordering: \texttt{random < majority < general lexicon < LM lexicon $\approx$ TF-IDF+SVM < zero-shot FinBERT < fine-tuned FinBERT}. The full Loughran-McDonald dictionary is \textbf{not on HF} (Notre Dame SRAF, free academic use, attribution required), so the project ships a compact in-repo LM-\emph{style} lexicon and cites SRAF.
+
+\subsection{Evaluation Results}
+
+P21 runs two regimes, reported separately and never conflated: the \textbf{offline synthetic spine} (the locked, deterministic default; the source of the verified numbers below) and the \textbf{real PhraseBank} run (opt-in, GPU). The synthetic regime tests the \emph{machinery and recoverability of the signal} against a known answer --- because the gold label is embedded by construction and the lead-lag is baked in by construction --- not the SOTA-ness of the model.
+
+\begin{table}[H]
+\centering
+\caption{Classification metrics (Track A) and verified offline numbers (lexicon classifier on the synthetic spine, \texttt{seed=42})}
+\small
+\begin{tabularx}{\linewidth}{@{} l L l @{}}
+\toprule
+\textbf{Metric} & \textbf{Role} & \textbf{Verified offline} \\
+\midrule
+Accuracy & secondary; never reported alone & $\approx$ \textbf{0.93} \\
+\textbf{Macro-F1} & \textbf{PRIMARY (headline)} for the neutral-heavy 3-class & $\approx$ \textbf{0.93} \\
+Per-class P/R/F1 (neg/neu/pos) & required (negatives most decision-relevant) & reported per class \\
+Weighted-F1 & secondary (literature comparison) & reported \\
+Confusion matrix (3$\times$3) & diagnostic (neu$\leftrightarrow$pos, neu$\leftrightarrow$neg) & reported \\
+ECE ($M{=}10$ bins) & calibration (overconfidence = dangerous) & reported + reliability diagram \\
+Coverage / selective acc / abstention rate & abstention value-add & risk--coverage curve \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Read these numbers correctly.} The acc / Macro-F1 $\approx$ 0.93 are on the \emph{offline synthetic, lexicon-classifier} path where the gold label is embedded by construction --- they validate the harness and the recoverability of the signal, not a real-world SOTA claim. The real-corpus FinBERT numbers (PhraseBank, config stated) are the figures to cite for model quality, and are produced by the opt-in Colab autopilot; the target for the fine-tuned core is Macro-F1 $\sim$0.80--0.86 on the harder agreement configs and $\sim$0.97 accuracy on \texttt{sentences\_allagree}.
+
+\subsection{Calibration: ECE}
+
+Overconfidence in finance is dangerous, so calibration is a first-class metric. ECE partitions the $[0,1]$ confidence range into $M=10$ equal-width bins and measures the support-weighted mean absolute gap between each bin's empirical accuracy and its mean confidence:
+\[
+  \mathrm{ECE} \;=\; \sum_{m=1}^{M} \frac{|B_m|}{n}\,\bigl|\,\mathrm{acc}(B_m) - \mathrm{conf}(B_m)\,\bigr|.
+\]
+A positive ECE driven by $\mathrm{conf} > \mathrm{acc}$ indicates \textbf{overconfidence} (the dangerous direction). Grounded in Guo et al.\ 2017 (arXiv:1706.04599); the standard fix is \textbf{temperature scaling} (a single scalar $T$ on the logits, fit on a held-out split). The reliability diagram plots $\mathrm{acc}(B_m)$ vs $\mathrm{conf}(B_m)$.
+
+\subsection{Trade-offs}
+
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{Accuracy vs.\ calibration}: a model that is more accurate but less calibrated is \emph{not} automatically accepted --- a re-fine-tune must hold or improve Macro-F1, negative-class recall, \emph{and} ECE.
+  \item \textbf{Coverage vs.\ selective accuracy}: aggressive abstention raises accuracy-on-accepted but shrinks coverage; the tune sweep picks the operating point that maximizes selective accuracy \emph{subject to} keeping \texttt{min\_index\_coverage} satisfied (so abstention does not starve the correlation track).
+  \item \textbf{Accuracy vs.\ CPU-friendliness}: the FinBERT core is the most accurate but needs a GPU to fine-tune; the lexicon / TF-IDF stand-ins keep the whole pipeline running offline on CPU.
+\end{itemize}
+
+% ============================================================
+\section{Deployment}
+% ============================================================
+
+\subsection{Deployment Formats}
+
+The system supports four deployment formats, covering local development and a deployable serving surface:
+\begin{enumerate}
+  \item \textbf{REST API} (FastAPI): \texttt{GET /healthz}, \texttt{POST /analyze}, \texttt{GET /lexicon}, \texttt{GET /docs}.
+  \item \textbf{CLI}: \texttt{finsent demo-agent / analyze / evaluate / train-classifier / serve / autopilot / grade}.
+  \item \textbf{Docker}: a CPU lexicon/TF-IDF image (default, fully offline, license-clean) and an opt-in GPU FinBERT image.
+  \item \textbf{Gradio dashboard} + a one-button \textbf{Colab H100 autopilot} notebook; an HF Space is the documented hosting target.
+\end{enumerate}
+
+\noindent\emph{Honesty note.} All four formats are shipped and runnable in the repository, but the system is \textbf{not currently hosted at a public live URL}. There is no Vercel or HF Space link to cite; the only public resource is the GitHub repository.
+
+\subsection{Serving Architecture}
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=1.0cm and 2.2cm,
+  box/.style={rectangle, draw=black!60, rounded corners=3pt, thick,
+             text width=3.5cm, minimum height=1.8cm, align=center,
+             inner sep=6pt, font=\scriptsize, drop shadow},
+  databox/.style={box, fill=purple!12},
+  modelbox/.style={box, fill=orange!18},
+  apibox/.style={box, fill=blue!18},
+  uibox/.style={box, fill=green!18},
+  userbox/.style={box, fill=gray!18, text width=2.6cm, minimum height=1.1cm},
+  note/.style={font=\scriptsize\itshape, align=center, text=black!60, text width=3.6cm},
+  arrow/.style={-{Stealth[length=2.5mm]}, thick, color=black!70}
+]
+
+\node[modelbox] (clf) {%
+  \textbf{Classifier backend}\\[3pt]
+  {\tiny lexicon / TF-IDF (CPU, default)}\\
+  {\tiny \emph{or} FinBERT (GPU, opt-in)}\\
+  {\tiny remap by label name $\to$ 0/1/2}
+};
+\node[databox, below=1.0cm of clf] (price) {%
+  \textbf{Price source}\\[3pt]
+  {\tiny synthetic (default)}\\
+  {\tiny \emph{or} yfinance / csv (runtime)}\\
+  {\tiny log-returns, never committed}
+};
+\node[apibox, right=of clf] (api) {%
+  \textbf{FastAPI service}\\[3pt]
+  \texttt{/analyze}\\[2pt]
+  {\tiny 5-decision agent FSM}\\
+  {\tiny aggregate + correlate (numpy)}
+};
+\node[uibox, right=of api] (ui) {%
+  \textbf{Gradio dashboard}\\[3pt]
+  {\tiny timeline + pos/neg/neu}\\
+  {\tiny sentiment-vs-market overlay}\\
+  {\tiny disclaimer pinned}
+};
+\node[userbox, above=1.1cm of ui] (user) {%
+  \textbf{Analyst}\\[2pt]
+  {\tiny (web browser)}
+};
+
+\draw[arrow] (clf.east) -- node[above=1pt, font=\tiny] {per-article} node[below=1pt, font=\tiny] {label/conf/margin} (api.west);
+\draw[arrow] (price.east) -- ([yshift=-5mm]api.west);
+\draw[arrow] (ui.west) -- node[above=1pt, font=\tiny] {same pipeline} node[below=1pt, font=\tiny] {as \texttt{/analyze}} (api.east);
+\draw[arrow] (user) -- node[right=2pt, font=\tiny] {HTTP} (ui);
+
+\node[note, right=0.05cm of price, anchor=west, text width=4.6cm] {Offline default = lexicon + synthetic prices: no torch, no network, license-clean};
+
+\end{tikzpicture}%
+}
+\caption{Serving architecture. The CPU lexicon/TF-IDF backend + synthetic prices is the default (no torch, no network); the FinBERT backend and real prices are opt-in via environment variables. The FastAPI service runs the agent FSM and numpy-only correlation; the Gradio dashboard calls the same pipeline as \texttt{/analyze} so verdicts are identical. Every response carries a non-removable disclaimer.}
+\label{fig:serving}
+\end{figure}
+
+\subsection{Endpoints}
+
+\begin{table}[H]
+\centering
+\caption{FastAPI endpoints}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L @{}}
+\toprule
+\textbf{Method} & \textbf{Path} & \textbf{Purpose} \\
+\midrule
+\texttt{GET}  & \texttt{/healthz}  & Liveness + which classifier backend, device, and price source are active \\
+\texttt{POST} & \texttt{/analyze}  & Core: dated-news batch ($+$ optional prices) $\to$ per-article sentiment + index series + shifts + significance-gated correlation + disclaimer \\
+\texttt{GET}  & \texttt{/lexicon}  & The compact in-repo LM-style finance lexicon (NOT the full SRAF dictionary) \\
+\texttt{GET}  & \texttt{/docs}     & Auto-generated OpenAPI / Swagger UI \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The \texttt{/analyze} request accepts \texttt{articles} (\texttt{[\{date, text, id?, lang?\}]}), optional \texttt{prices} (closes are converted to log-returns server-side; synthetic by default), a \texttt{window} (\texttt{daily}/\texttt{weekly}), and per-request \texttt{options} clamped to safe ranges. The response carries \texttt{articles}, \texttt{sentiment\_index}, \texttt{shifts}, \texttt{correlation}, \texttt{coverage}, \texttt{decisions} (the five gate outcomes), an optional \texttt{llm\_note}, and a mandatory \texttt{disclaimer}. All deployment knobs are environment variables (12-factor), e.g.\ \texttt{FINSENT\_CLASSIFIER} (\texttt{lexicon}\,/\,\texttt{tfidf}\,/\,\texttt{finbert}), \texttt{FINSENT\_PRICE\_SOURCE}, \texttt{FINSENT\_DEVICE}, and the D3/D4/D5 thresholds.
+
+\subsection{CPU vs.\ GPU Serving}
+
+P21 serves fully on \textbf{CPU} by default; a GPU is used only for the optional FinBERT backbone. The deterministic stages (aggregation, shift detection, correlation, the agent FSM) are numpy/pure-Python and never need a GPU. \texttt{/healthz} reports the resolved device. The recommendation is to ship the CPU lexicon/TF-IDF image as the default (small, dependency-light, fully offline, license-clean) and offer a GPU FinBERT image as an opt-in for accuracy.
+
+% ============================================================
+\section{Agentic AI Component}
+% ============================================================
+
+\subsection{Agent Architecture}
+
+The mandatory agentic component is a \textbf{deterministic finite-state machine (FSM)} with \textbf{five decision points (D1--D5)}. It is deterministic by design: given the same inputs and the same \texttt{AgentConfig}/\texttt{MarketConfig}, it always produces the same states, gate outcomes, and verdict --- which is what lets the synthetic spine assert exact, known-answer outcomes. Each gate reads a single concrete intermediate signal, compares it to a locked threshold, and either advances control or short-circuits to a safe, explicitly-labelled ``I cannot claim this'' outcome. Every stage appends to a \texttt{ToolTrace} audit log, so no claim in the final report exists without a justifying trace entry. D1 is a \emph{hard} gate (terminate); D3/D4/D5 are \emph{graceful-degradation} gates (remove a claim, not the run). The two abstention gates --- D3 (calibrated abstention) and D5 (significance gating) --- are the conceptual core.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.32cm,
+  step/.style={rectangle, draw=black!60, rounded corners=2pt, thick,
+              text width=13.5cm, inner sep=5pt, minimum height=0.78cm,
+              align=center, font=\footnotesize},
+  ingest/.style={step, fill=gray!15},
+  clf/.style={step, fill=purple!15},
+  dec/.style={step, fill=red!12},
+  agg/.style={step, fill=blue!15},
+  corr/.style={step, fill=orange!15},
+  resp/.style={step, fill=green!12},
+  arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+
+\node[ingest] (d1) {\textbf{D1 -- Ingest gate} (\emph{hard}): $\geq$ \texttt{min\_articles=5} valid dated items, each $\geq$ \texttt{min\_chars=10}; else \textbf{TERMINATE} $\to$ ``insufficient\_input''};
+\node[clf, below=of d1] (d2) {\textbf{D2 -- Classify}: per-article \{neg/neu/pos\} (canonical order, map by NAME) + top-prob + top1$-$top2 margin};
+\node[dec, below=of d2] (d3) {\textbf{D3 -- Calibrated abstention}: drop articles with conf $<$ \texttt{0.45} OR margin $<$ \texttt{0.10} from the index (mark ``uncertain''; keep in report)};
+\node[agg, below=of d3] (d4) {\textbf{D4 -- Aggregate + shift gate}: index = mean kept score / window; coverage $\geq$ \texttt{0.4} ($\geq$ \texttt{3} kept/window); $|z|\geq$ \texttt{1.5} $\to$ shift; else ``low\_coverage\_index'', no shifts};
+\node[corr, below=of d4] (d5) {\textbf{D5 -- Correlate + report gate}: returns vs index; Pearson $r$ + p + lead-lag $k\in[-5,+5]$; report only if $|r|\geq$ \texttt{0.2} AND $p<$ \texttt{0.05} AND $n$ adequate; else \textbf{ABSTAIN} $\to$ ``no\_meaningful\_correlation''};
+\node[resp, below=of d5] (out) {\textbf{Report} = per-article sentiment + index series + shifts + correlation verdict + \textbf{disclaimer} (observational; correlation $\neq$ causation; not advice)};
+
+\foreach \a/\b in {d1/d2, d2/d3, d3/d4, d4/d5, d5/out}
+  \draw[arrow] (\a) -- (\b);
+
+\end{tikzpicture}%
+}
+\caption{The five-decision deterministic agent FSM. D1 hard-terminates on too little input; D3/D4/D5 each remove a single claim rather than the whole run. Every gate appends to the \texttt{ToolTrace}; thresholds are read from \texttt{AgentConfig}/\texttt{MarketConfig}, never hard-coded inline.}
+\label{fig:agent}
+\end{figure}
+
+\subsection{Decision Table}
+
+\begin{table}[H]
+\centering
+\caption{The five decision points, the intermediate signal each reads, and the locked threshold}
+\small
+\begin{tabularx}{\linewidth}{@{} c L l L @{}}
+\toprule
+\textbf{\#} & \textbf{Decision (reads)} & \textbf{Locked threshold} & \textbf{Outcome on fail} \\
+\midrule
+\textbf{D1} & Ingest gate (batch size + text validity) & \texttt{min\_articles=5}, \texttt{min\_chars=10} & terminate $\to$ insufficient\_input \\
+\textbf{D2} & Classify (per-article top-prob + top1$-$top2 margin) & --- (feeds D3) & no hard fail; lexicon stub if no model \\
+\textbf{D3} & Calibrated abstention (top-prob, margin) & \texttt{abstain\_min\_conf=0.45}, \texttt{abstain\_min\_margin=0.10} & mark uncertain; exclude from index \\
+\textbf{D4} & Aggregate + shift (coverage; window z-score) & \texttt{min\_index\_coverage=0.4}, \texttt{min\_articles\_per\_window=3}, \texttt{shift\_zscore=1.5} & low\_coverage\_index; no shifts claimed \\
+\textbf{D5} & Correlate + report ($|r|$, p-value, $n$) & \texttt{require\_significant\_corr=True}, \texttt{min\_abs\_corr=0.2}, \texttt{significance\_alpha=0.05}, \texttt{max\_lag=5} & \textbf{abstain} $\to$ no\_meaningful\_correlation \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+An optional cloud LLM ``brain'' (Anthropic \texttt{claude-haiku-4-5}, \texttt{llm\_fallback\_enabled=False}) is \textbf{OFF by default}; when on it adds at most a single neutral one-sentence gloss and \textbf{never} changes a label, score, index, shift, correlation verdict, or gate outcome, and never gives investment advice. Turning the brain on cannot make the agent less safe or less deterministic --- the verdict is identical with it off.
+
+\subsection{Example Traces (offline synthetic spine)}
+
+The contrast between Trace A and Trace B is the key acceptance test: \textbf{same sentiment pipeline, different price series $\to$ correctly different correlation verdicts.}
+
+\begin{lstlisting}
+# Trace A -- the real signal (beta > 0, baked-in lag = 2): agent recovers the lead-lag
+D1 Ingest    : n_valid = 1200 dated articles, all >= 10 chars        -> pass
+D2 Classify  : per-article {neg/neu/pos} + top-prob + margin          -> classified
+D3 Abstention: ~8% of articles below 0.45 conf or 0.10 margin         -> drop those; keep rest
+D4 Aggregate : coverage ~0.95 of 180 windows >= 3 kept; several |z|>=1.5 -> pass, emit index + shifts
+D5 Correlate : best lag k = +2 (sentiment leads), r ~ 0.44, p < 0.05, n ~ 178 -> report
+Verdict: "correlation_detected" -- the daily sentiment index leads index returns by
+         ~2 days (Pearson r ~ 0.44, p < 0.05, n ~ 178). Observational only;
+         correlation is not causation; not investment advice.
+
+# Trace B -- the control (beta = 0): agent abstains, no hallucinated signal
+D1..D4       : identical sentiment pipeline (sentiment side is unchanged) -> index emitted
+D5 Correlate : best-lag |r| ~ 0.05, p >> 0.05 across all lags [-5, +5]    -> ABSTAIN
+Verdict: "no_meaningful_correlation" -- no reliable correlation between sentiment and
+         market returns at any tested lag (|r| below 0.2 and/or p >= 0.05).
+\end{lstlisting}
+
+Verified offline: all five decisions fire, the agent \textbf{recovers the baked-in lead-lag} (sentiment leads returns $\approx$ 2 days, $r \approx 0.44$, significant), and the \textbf{$\beta=0$ control reports \texttt{no\_correlation}} --- the standing proof that the significance gate does not invent a relationship where there is none.
+
+% ============================================================
+\section{Continual Learning \& Monitoring}
+% ============================================================
+
+\subsection{Two clocks, two failure modes}
+
+A sentiment classifier and a sentiment$\to$return correlation both decay, but for \emph{different reasons on different clocks}: the classifier drifts because \textbf{financial language changes} (new tickers, themes, euphemisms); the correlation drifts because the \textbf{market regime changes} (the relationship is non-stationary). P21 monitors and remediates them \emph{separately} --- which is exactly why the synthetic spine isolates the classifier as the only learned component, so a metric regression can be attributed to the right cause.
+
+\subsection{Monitoring surface (\texttt{monitoring/drift\_report.py})}
+
+Every \texttt{/analyze} run appends a structured JSONL job-log record. \texttt{drift\_report.py} (reusing the P12 drift scaffolding) rolls these up over a rolling window and compares a current window against a reference window. Tracked aggregates:
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{Abstain rate} --- the single earliest classifier-drift signal: new vocabulary lowers confidence/margin, so more articles fail D3.
+  \item \textbf{Mean confidence / margin}, \textbf{label distribution} (PSI/KL divergence) --- unlabeled drift proxies.
+  \item \textbf{Mean sentiment index} and variance; \textbf{shift frequency} (cross-checked against abstain rate to disambiguate market turbulence from classifier rot).
+  \item \textbf{Mean correlation $r$}, the distribution of \texttt{corr\_verdict}, and a \textbf{migrating best-lag} --- the headline market-regime metric.
+  \item \textbf{Latency} (p50/p95 per stage), model/lexicon/config versions tied to every metric.
+\end{itemize}
+The report is \textbf{descriptive and threshold-flagged, not auto-acting}: it raises flags and proposes actions but never silently retrains or changes a verdict.
+
+\subsection{Re-estimate the correlation --- never assume it is fixed}
+
+This is the most important monitoring rule: the D5 significance gate is \textbf{not computed once and cached --- it is re-run on every fresh window}. A once-significant correlation can shrink below \texttt{min\_abs\_corr}, push $p$ above \texttt{significance\_alpha}, move the best lead-lag, or flip sign after a regime change. The monitoring layer additionally tracks the rolling $|r|$ so a decaying-but-still-passing correlation is flagged \emph{before} it fails the gate. The dashboard and \texttt{/analyze} always show the correlation \emph{for the analyzed window}, dated, with $n$, $p$, and the disclaimer.
+
+\subsection{Feedback capture and periodic re-fine-tuning}
+
+Analyst label corrections are captured with provenance, quality-gated by a second review, and kept in a \textbf{license-separated} feedback shard (no NC PhraseBank commingling in released artifacts). Re-fine-tuning (reusing the P11 calibration/abstention harness, same fixed head, same remap-by-name discipline) is triggered by sustained unlabeled-drift flags \emph{confirmed by a labeled audit}, by accumulated feedback, or by a scheduled floor (e.g.\ quarterly). A candidate is promoted \textbf{only if} Macro-F1, negative-class recall, \emph{and} ECE all hold or improve, with rollback retained. Crucially, re-fine-tuning the classifier does \emph{not} re-validate the correlation --- after any promotion, the D5 gate is re-estimated from scratch, and the \texttt{$\beta=0$} control stays in CI so the gate can never start hallucinating a signal.
+
+% ============================================================
+\section{Data Privacy \& Model Robustness}
+% ============================================================
+
+\subsection{Privacy}
+
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{The asset to protect is the analysis, not the news.} News text is public by construction; the sensitive surface is \emph{which} tickers a user asks about, \emph{when}, and \emph{what verdict} they got --- which leaks investment interest and intent.
+  \item \textbf{Stateless by default}: \texttt{/analyze} consumes a batch and keeps nothing --- no request body, no ticker list, no per-user history written to disk by default.
+  \item \textbf{Aggregate-only logging}: counts, rates, latency, abstention rate, coverage fraction, and the correlation verdict category --- not the raw articles, specific tickers, or query text.
+  \item \textbf{The LLM brain is OFF by default}: the only component that would transmit input off-box; keeping it off means the standard run is fully local.
+  \item \textbf{Licensing as a redistribution boundary}: store the derived signal, not the source data; pull restricted data at runtime, never persist it.
+\end{itemize}
+
+\subsection{Robustness --- degrade into honest abstention, not a confident wrong answer}
+
+\begin{table}[H]
+\centering
+\caption{Failure modes and the gate / mechanism that absorbs each}
+\small
+\begin{tabularx}{\linewidth}{@{} L L @{}}
+\toprule
+\textbf{Robustness threat} & \textbf{Mitigation / gate} \\
+\midrule
+Domain jargon + implicit sentiment & FinBERT core + LM-style lexicon; synthetic spine embeds implicit cues (classifier, D2) \\
+Neutral-heavy class imbalance ($\sim$59\%) & Macro-F1 headline, class weighting, per-class P/R/F1, majority floor (metric design) \\
+Annotator label subjectivity & report the agreement config; \texttt{allagree} vs \texttt{50agree} scores never mixed \\
+Per-model \texttt{id2label} mismatch & map by label name, never index (model registry) \\
+Low per-article confidence & drop conf $<$ 0.45 or margin $<$ 0.10 from the index (\textbf{D3}) \\
+Spurious correlation on short windows & significance gating $|r|\geq0.2$ AND $p<0.05$; $\beta{=}0$ control test (\textbf{D5}) \\
+Distribution shift / regime breaks & returns not levels; rolling correlation; z-score shifts (\textbf{D4}) + monitoring \\
+Market-data gaps / non-trading days & align each item to the \emph{next} tradable return; past-only rolling stats (P18 joins) \\
+Thin coverage on a window & coverage gate: $\geq$3 articles/window, coverage $\geq$0.4 (\textbf{D4}) \\
+Insufficient / malformed batch & refuse: \texttt{min\_articles=5}, \texttt{min\_chars=10} (\textbf{D1}) \\
+Reverse causality / confounders & interpret lead-lag sign; correlation $\neq$ causation; observational only \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent The gates compose as layered filters (D1$\to$D5): each removes a class of garbage before the next stage can amplify it. The empirical evidence the composition works is the $\beta=0$ control --- the load-bearing robustness test that the pipeline does not invent a relationship where there is none.
+
+% ============================================================
+\section{Project Management}
+% ============================================================
+
+This project was completed \textit{individually} by Le Dinh Minh Quan (23127460); the ``division of work'' is a work-stream decomposition for sequencing and self-review, reviewable in isolation thanks to the synthetic-spine contract.
+
+\begin{table}[H]
+\centering
+\caption{Project timeline (10 working weeks; effort front-loaded onto the synthetic spine and licensing)}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L @{}}
+\toprule
+\textbf{Milestone} & \textbf{Est.} & \textbf{Deliverable} \\
+\midrule
+M0 Research + license lock & 0.5 wk & stack/dataset/model/license audit; per-model remap table; NC flags \\
+M1 Repo scaffold + config & 0.5 wk & \texttt{src/finsent/} tree; \texttt{config.py} dataclasses; logging; registry; CI \\
+M2 Synthetic spine + lexicon & 1.0 wk & \texttt{synth\_news.py} (embedded gold), correlated price + $\beta{=}0$ control, stub classifier \\
+M3 Classifier + baselines & 1.5 wk & fine-tune FinBERT (fixed head); zero-shot refs (remap by name); TF-IDF/lexicon/majority/random \\
+M4 Aggregation + shift detect & 1.0 wk & windowed index (look-ahead-safe joins); z-score change-points; coverage gate \\
+M5 Market-correlation module & 1.0 wk & log-returns; Pearson + numpy p-value; lead-lag; significance gating; known-answer + $\beta{=}0$ tests \\
+M6 The agent (5-decision FSM) & 1.0 wk & D1$\to$D5 wiring; calibrated abstention; optional brain OFF; per-decision unit tests \\
+M7 Eval + calibration & 1.0 wk & Accuracy/Macro-F1/per-class/confusion; ECE + temperature scaling; risk--coverage; autoreport \\
+M8 Dashboard + API + deploy & 1.0 wk & FastAPI \texttt{/analyze}; Gradio overlay; Docker; HF Space target \\
+M9 Docs, notebooks, ethics & 1.0 wk & Section-I docs; ethics/limitations/licensing; final report \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Critical path}: M0 $\to$ M1 $\to$ M2 $\to$ (M3 $\parallel$ M4) $\to$ M5 $\to$ M6 $\to$ M7 $\to$ M8 $\to$ M9. M2 (the synthetic spine) is the highest-leverage item --- it unblocks M4/M5/M6 testing independently of the transformer. The two load-bearing risks are the \textbf{NC dataset licensing} and the \textbf{redistribution-restricted market data}, both mitigated by making the offline synthetic spine the default deliverable path. The Vietnamese extension is explicitly out of the critical path.
+
+% ============================================================
+\section{Ethics \& Responsible AI}
+% ============================================================
+
+\subsection{Observational only --- NOT investment advice}
+
+P21 is an \textbf{observational, historical, descriptive} tool: it classifies financial-news sentiment, aggregates it into a time series, detects shifts, and correlates it with a \emph{historical} stock-index return series. It is \textbf{not} investment advice, a forecast, a price target, a trading signal, or a recommendation, and it emits no auto-action. None of its steps produce a prediction, and the architecture has no component that could produce a forecast even if asked. A non-removable \texttt{disclaimer} field is attached to every \texttt{/analyze} response and pinned on the dashboard.
+
+\subsection{Correlation is not causation}
+
+A measured association between the sentiment index and returns is descriptive and historical. \textbf{Reverse causality is live} (news often \emph{follows} price); \textbf{confounders are the norm} (a macro event drives both); \textbf{regime dependence} means a correlation can vanish or flip; and \textbf{scanning 11 lags} ($k\in[-5,+5]$) is a multiple-comparison problem (a Bonferroni-style caution is stated). Lead-lag is presented as a statistical-temporal observation, never as structural causation.
+
+\subsection{Who benefits, who could be harmed}
+
+Analysts and researchers benefit from a calibrated, honest media-tone lens. The risk is \textbf{misuse}: a sentiment-vs-market tool could, if misframed, manufacture a false ``the news says buy'' narrative, amplify herding, or dress up a noisy signal as alpha. P21's posture: no auto-recommendation ever; significance gating suppresses the seductive-but-spurious number; fragility caveats ($n$, $p$, regime breaks, reverse causality) are foregrounded; a human stays in the loop and the system takes no consequential action.
+
+\subsection{Calibration, abstention, and showing confidence}
+
+Overconfidence is the dangerous failure in finance. ECE is measured (not assumed) and temperature scaling applied; calibrated abstention (D3) excludes low-confidence articles from the index; coverage gating (D4) reports a low-coverage index rather than a firm reading; significance gating (D5) returns ``no reliable correlation'' rather than a misleading figure --- and the verified $\beta=0$ control proves the abstention path is tested, not aspirational. Per-article confidence, the abstained flag, coverage, and the correlation's $r$/$p$/best-lag are all surfaced.
+
+\subsection{Licensing honesty and the Vietnamese extension}
+
+Every non-commercial or restricted asset is flagged loudly: Financial PhraseBank (and PhraseBank-derived sets) are CC-BY-NC-SA-3.0 (cited, academic-use-only); \texttt{ProsusAI/finbert} has no license on its HF card (Apache-2.0 only upstream --- cite the GitHub LICENSE); all real price routes (Yahoo / Stooq / FRED-S\&P / vnstock) are redistribution-restricted (pulled at runtime, never committed). \textbf{Vietnamese is an explicitly flagged extension}: there is no validated VN \emph{financial}-sentiment model or benchmark on the Hub, so the VN path rests on a self-fine-tuned PhoBERT (\texttt{vinai/phobert-base} MIT; \texttt{phobert-base-v2} is AGPL-3.0 --- flagged) and a single new, unlicensed, unvalidated community dataset. \textbf{English is the verified, measured default.}
+
+% ============================================================
+\section{Conclusion \& Future Work}
+% ============================================================
+
+\subsection{Summary}
+
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item Complete end-to-end NLP system: classify $\to$ aggregate $\to$ correlate $\to$ agent $\to$ deploy $\to$ monitor, with exactly one trained component (the FinBERT-family classifier) and everything else deterministic.
+  \item A 5-decision deterministic agent (D1--D5) whose value-add over a plain classifier is \textbf{calibrated abstention + temporal aggregation + shift detection + the significance-gated, observational market-correlation lens}.
+  \item Verified offline (lexicon classifier + synthetic spine, \texttt{seed=42}): accuracy $\approx$ 0.93, Macro-F1 $\approx$ 0.93, ECE low; the agent \textbf{recovers the baked-in lead-lag} (sentiment leads returns $\approx$ 2 days, $r \approx 0.44$, significant); the \textbf{$\beta=0$ control reports \texttt{no\_correlation}}; all five decisions fire.
+  \item Deployable serving surface: FastAPI (\texttt{/analyze}) + Gradio dashboard + Docker (CPU lexicon default, GPU FinBERT opt-in) + a one-button Colab H100 autopilot --- shipped and runnable, though not currently hosted at a public live URL.
+  \item License-honest by design: the offline synthetic spine carries no encumbrance and is the default; every NC / restricted asset is flagged.
+\end{itemize}
+
+\subsection{Future Work}
+
+\begin{enumerate}\setlength\itemsep{0.15em}
+  \item \textbf{Real-corpus run at scale}: report the fine-tuned FinBERT numbers on PhraseBank \texttt{allagree} (+ \texttt{75agree}) from the Colab autopilot as the cited model-quality figures.
+  \item \textbf{Active learning} from the analyst-feedback shard (license-separated), prioritizing the rare negative class.
+  \item \textbf{Vietnamese extension}: a self-fine-tuned \texttt{vinai/phobert-base} (MIT) on the flagged VN corpus, kept honestly downgraded as an extension.
+  \item \textbf{Richer correlation diagnostics}: Spearman, Granger (descriptive only), event-study windows around detected shifts.
+  \item \textbf{Operational drift dashboard}: visualize abstain rate, rolling $|r|$, and migrating best-lag over time, with per-window re-estimation.
+\end{enumerate}
+
+% ============================================================
+\newpage
+\begin{thebibliography}{9}
+
+\bibitem{phrasebank} Malo, P., Sinha, A., Korhonen, P., Wallenius, J., \& Takala, P. (2014). Good debt or bad debt: Detecting semantic orientations in economic texts. \textit{Journal of the Association for Information Science and Technology}. arXiv:1307.5336. (Financial PhraseBank.)
+
+\bibitem{finbert} Araci, D. (2019). FinBERT: Financial Sentiment Analysis with Pre-trained Language Models. \texttt{ProsusAI/finbert}. \url{https://github.com/ProsusAI/finBERT}
+
+\bibitem{bert} Devlin, J., Chang, M.-W., Lee, K., \& Toutanova, K. (2019). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. \textit{NAACL 2019}.
+
+\bibitem{guo} Guo, C., Pleiss, G., Sun, Y., \& Weinberger, K.\,Q. (2017). On Calibration of Modern Neural Networks. \textit{ICML 2017}. arXiv:1706.04599.
+
+\bibitem{loughran} Loughran, T., \& McDonald, B. (2011). When Is a Liability Not a Liability? Textual Analysis, Dictionaries, and 10-Ks. \textit{Journal of Finance}. (Notre Dame SRAF, \url{https://sraf.nd.edu}.)
+
+\bibitem{fastapi} Ram\'irez, S. (2018). FastAPI. \url{https://fastapi.tiangolo.com/}
+
+\bibitem{huggingface} Wolf, T., et al. (2020). Transformers: State-of-the-Art Natural Language Processing. \textit{EMNLP 2020}.
+
+\bibitem{sklearn} Pedregosa, F., et al. (2011). Scikit-learn: Machine Learning in Python. \textit{JMLR 12}.
+
+\bibitem{gradio} Abid, A., et al. (2019). Gradio: Hassle-Free Sharing and Testing of ML Models. \url{https://gradio.app/}
+
+\bibitem{phobert} Nguyen, D.\,Q., \& Nguyen, A.\,T. (2020). PhoBERT: Pre-trained language models for Vietnamese. \textit{Findings of EMNLP 2020}. \texttt{vinai/phobert-base}.
+
+\end{thebibliography}
+
+\end{document}
