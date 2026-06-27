@@ -1,0 +1,62 @@
+# Default configuration — Financial News Sentiment + Market Correlation (finsent).
+# All paths come from env vars (FINSENT_ARTIFACTS_DIR / _DATA_DIR / _MODEL_DIR / _RUN_DIR, HF_HOME);
+# this file only overrides knobs. Unknown keys are ignored by load_config.
+
+project_title: "Financial News Sentiment & Market Correlation System"
+author: "Le Dinh Minh Quan"
+student_id: "23127460"
+
+data:
+  sentiment_dataset: "takala/financial_phrasebank"   # FLAG: CC-BY-NC-SA-3.0 (non-commercial)
+  sentiment_config: "sentences_allagree"
+  text_column: "sentence"
+  label_column: "label"
+  use_hf: false                                      # default to the synthetic generator
+  n_news: 1200
+  n_days: 180
+  seed: 42
+  val_size: 0.15
+  test_size: 0.15
+
+model:
+  base_model: "ProsusAI/finbert"                     # FinBERT (Apache upstream; no HF-card license -> FLAG)
+  backbone_fallback: "distilbert-base-uncased"
+  zero_shot_reference: "mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis"  # Apache-2.0
+  num_labels: 3
+  max_length: 128
+  num_train_epochs: 4
+  learning_rate: 2.0e-5
+  per_device_train_batch_size: 32
+  class_weighted: true
+  bf16: true
+  tf32: true
+
+aggregate:
+  window: "D"
+  min_articles_per_window: 3
+  smooth_span: 3
+  shift_zscore: 1.5
+
+market:
+  price_source: "synthetic"     # "synthetic" | "yfinance" | "csv"
+  index_symbol: "^VNINDEX"      # Vietnamese market; "^GSPC" for the S&P 500
+  max_lag: 5
+  min_abs_corr: 0.2
+  significance_alpha: 0.05
+
+agent:
+  min_articles: 5
+  min_chars: 10
+  abstain_min_conf: 0.45
+  abstain_min_margin: 0.10
+  min_index_coverage: 0.4
+  require_significant_corr: true
+  llm_fallback_enabled: false   # the LLM brain is OFF by default
+  llm_model: "claude-haiku-4-5-20251001"
+  llm_api_key_env: "FINSENT_LLM_API_KEY"
+
+serving:
+  api_title: "Financial News Sentiment API"
+  api_version: "1.0.0"
+  log_jobs: true
+  model_version: "latest"

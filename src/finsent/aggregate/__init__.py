@@ -1,0 +1,1 @@
+"""finsent.aggregate subpackage."""

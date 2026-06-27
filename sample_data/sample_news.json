@@ -1,0 +1,13 @@
+{
+  "description": "Example dated financial-news items for POST /analyze. The agent classifies sentiment, aggregates over time, and (with a price series) reports a significance-gated correlation. NOT investment advice.",
+  "news": [
+    {"date": "2023-03-13", "text": "TechCorp shares surge as quarterly earnings beat estimates"},
+    {"date": "2023-03-13", "text": "GlobalBank shares plunge on a profit warning and weak guidance"},
+    {"date": "2023-03-14", "text": "EnergyCo reports revenue in line with expectations"},
+    {"date": "2023-03-14", "text": "AutoMakers rally as demand climbs to a record"},
+    {"date": "2023-03-15", "text": "PharmaInc tumbles on a fraud probe and mounting losses"},
+    {"date": "2023-03-15", "text": "RetailGroup announces the dividend unchanged from last quarter"}
+  ],
+  "control_note": "Use `finsent analyze --control` (beta=0) to generate a batch whose price series has NO link to sentiment; the agent then correctly reports 'no_correlation' instead of a spurious signal.",
+  "disclaimer": "Observational, historical analysis only. NOT investment advice, a prediction, or a trading signal; correlation does not imply causation."
+}

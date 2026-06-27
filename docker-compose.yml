@@ -1,0 +1,21 @@
+services:
+  finsent:
+    build: .
+    image: finsent:latest
+    ports:
+      - "8000:8000"
+    environment:
+      FINSENT_ARTIFACTS_DIR: /data/artifacts
+      HF_HOME: /data/hf
+      FINSENT_USE_HF: "0"           # synthetic news+prices by default
+    volumes:
+      - finsent_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  finsent_data:

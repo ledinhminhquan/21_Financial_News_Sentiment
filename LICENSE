@@ -1,0 +1,40 @@
+MIT License
+
+Copyright (c) 2026 Le Dinh Minh Quan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+DISCLAIMER (non-legal, important): this software performs OBSERVATIONAL, historical sentiment +
+correlation analysis. It is NOT investment advice, a prediction, or a trading signal, and a
+sentiment-return correlation does not imply causation. Use for research / educational purposes only.
+
+NOTE ON MODELS & DATASETS (third-party, separate licenses — verified on the HF Hub):
+- Models: ProsusAI/finbert (Apache-2.0 upstream GitHub, but NO license on its HF card -> FLAG);
+  mrm8488/distilroberta-finetuned-financial-news-sentiment-analysis (Apache-2.0); distilbert-base-uncased
+  (Apache-2.0); vinai/phobert-base (MIT; PhoBERT v2 is AGPL-3.0 -> FLAG for the Vietnamese extension).
+- Datasets: takala/financial_phrasebank (**CC-BY-NC-SA-3.0, NON-COMMERCIAL** -> FLAG; coursework use with
+  citation only, derivatives inherit NC+ShareAlike); zeroshot/twitter-financial-news-sentiment (MIT, but
+  Bearish/Bullish label ids are swapped -> remap); TheFinAI/fiqa-sentiment-classification; Jean-Baptiste/
+  financial_news_sentiment; FinanceInc/auditor_sentiment + FinGPT derivatives (NC-by-inheritance -> FLAG).
+- Market price data (Yahoo/yfinance, Stooq, FRED, vnstock for VN-Index): provider terms apply; pulled at
+  runtime, NEVER redistributed/committed. The synthetic price series is the offline default.
+Verify and comply with each upstream license before any use. This MIT license covers ONLY the code in
+this repository, not the third-party models/datasets/market data.

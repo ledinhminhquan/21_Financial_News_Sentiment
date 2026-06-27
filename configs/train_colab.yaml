@@ -1,0 +1,27 @@
+# Colab/H100 training override (the notebook writes a GPU-profiled copy of this).
+# Fine-tunes FinBERT on Financial PhraseBank (set use_hf: true) or the synthetic generator; the
+# notebook auto-scales batch by GPU tier (H100/A100/L4/T4).
+
+data:
+  use_hf: true                    # use the real Financial PhraseBank (CC-BY-NC-SA-3.0, coursework) on Colab
+  sentiment_dataset: "takala/financial_phrasebank"
+  sentiment_config: "sentences_allagree"
+  n_news: 1500
+  n_days: 240
+  seed: 42
+
+model:
+  base_model: "ProsusAI/finbert"
+  num_train_epochs: 5
+  per_device_train_batch_size: 64    # H100; the notebook lowers this for A100/L4/T4
+  learning_rate: 2.0e-5
+  class_weighted: true
+  bf16: true
+  tf32: true
+
+market:
+  price_source: "synthetic"          # set "yfinance" + index_symbol to correlate with a real index
+  index_symbol: "^GSPC"
+
+agent:
+  llm_fallback_enabled: false

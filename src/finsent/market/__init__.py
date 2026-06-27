@@ -1,0 +1,1 @@
+"""finsent.market subpackage."""

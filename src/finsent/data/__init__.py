@@ -1,0 +1,1 @@
+"""finsent.data subpackage."""
